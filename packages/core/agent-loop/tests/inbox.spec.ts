@@ -295,7 +295,7 @@ describe('ReactLoopInbox', () => {
   })
 
   it('clears user-origin input while preserving subagent-origin deliveries', async () => {
-    const { ctx, session, agent } = await inboxAgent('clear-subagent-inbox')
+    const { ctx, session, agent, inbox } = await inboxAgent('clear-subagent-inbox')
     const discarded: UserMessage[] = []
     ctx.on('agent/inbox/discarded', ({ message }) => void discarded.push(message))
     const steer = createUserMessage({ content: [{ type: 'text', text: 'steer' }], source: { kind: 'user' } })
@@ -336,6 +336,6 @@ describe('ReactLoopInbox', () => {
       { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' },
       { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' },
     ])
-    expect(agent.inbox.claim('next-step', 1)).toEqual([relay, settled])
+    expect(inbox.claim('next-step', 1)).toEqual([relay, settled])
   })
 })
