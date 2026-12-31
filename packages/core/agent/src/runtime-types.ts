@@ -51,7 +51,11 @@ export interface Inbox {
   /** Input awaiting the next step boundary. */
   readonly nextStep: readonly UserMessage[]
 
-  /** Durably cancel all pending input, clearing next-step before next-turn. */
+  /**
+   * Durably cancel pending input, clearing next-step before next-turn.
+   * Subagent-origin deliveries survive so a cancelled turn cannot lose a
+   * child's result; user-origin and other input is discarded.
+   */
   clear(): void
 
   /**

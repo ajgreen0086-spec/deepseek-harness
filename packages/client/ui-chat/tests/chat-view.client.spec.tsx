@@ -2480,6 +2480,25 @@ describe('ChatView', () => {
     expect(members[0]?.getAttribute('hidden')).toBeNull()
   })
 
+  it('keeps a live-anchored final answer visible while its Turn process stays folded', () => {
+    // A live-chunk display anchor can precede the settled seq that anchors the
+    // process spec; the finalized answer row must not fold into the process.
+    const chat = chatSnapshotFixture({
+      nodes: [
+        user(1, 'question'),
+        reasoningAssistant(2, 'inspect the repository', 1, 1),
+        assistant(5, 'final answer', 1, 2),
+      ],
+      turnEnds: new Map([[1, 6]]),
+      anchorSeqOverrides: new Map([[5, 4.5]]),
+    })
+    const h = makeHarness({}, {}, chat)
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.getByText('final answer').closest('[hidden]')).toBeNull()
+    const members = [...view.container.querySelectorAll<HTMLElement>('[data-turn-process-member]')]
+    expect(members.map(member => member.getAttribute('hidden'))).toEqual(['until-found'])
+  })
+
   it('omits injected Context while folding and revealing the visible Turn process', () => {
     const h = makeHarness({
       nodes: [

@@ -7,6 +7,24 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { inboxProjectionDefinition, ReactLoopInbox } from '../src/inbox.ts'
 
+// Mirror of the source kinds the subagent package declares on MessageSourceMap;
+// this package must not depend on it, so the shapes are copied verbatim.
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'agent-message': {
+      readonly kind: 'agent-message'
+      readonly form: 'relay'
+      readonly senderSessionId: SessionId
+    }
+    'subagent-settled': {
+      readonly kind: 'subagent-settled'
+      readonly form: 'notice'
+      readonly summary: string
+      readonly senderSessionId: SessionId
+    }
+  }
+}
+
 function unsupportedInbox(): Agent['inbox'] {
   const rejectMutation = (): never => {
     throw new Error('this test Agent does not support Inbox mutations')
@@ -274,5 +292,50 @@ describe('ReactLoopInbox', () => {
 
     agent.inbox.clear()
     expect(session.snapshotEvents()).toHaveLength(beforeClear + 2)
+  })
+
+  it('clears user-origin input while preserving subagent-origin deliveries', async () => {
+    const { ctx, session, agent } = await inboxAgent('clear-subagent-inbox')
+    const discarded: UserMessage[] = []
+    ctx.on('agent/inbox/discarded', ({ message }) => void discarded.push(message))
+    const steer = createUserMessage({ content: [{ type: 'text', text: 'steer' }], source: { kind: 'user' } })
+    const steerAgain = createUserMessage({ content: [{ type: 'text', text: 'steer again' }], source: { kind: 'user' } })
+    const queued = createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } })
+    const relay = createUserMessage({
+      content: [{ type: 'text', text: 'relay' }],
+      source: { kind: 'agent-message', form: 'relay', senderSessionId: SessionId('clear-child-a') },
+    })
+    const settled = createUserMessage({
+      content: [{ type: 'text', text: 'settled' }],
+      source: { kind: 'subagent-settled', form: 'notice', summary: 'settled', senderSessionId: SessionId('clear-child-b') },
+    })
+    const turnSteer = createUserMessage({ content: [{ type: 'text', text: 'turn steer' }], source: { kind: 'user' } })
+    const turnSettled = createUserMessage({
+      content: [{ type: 'text', text: 'turn settled' }],
+      source: { kind: 'subagent-settled', form: 'notice', summary: 'turn settled', senderSessionId: SessionId('clear-child-c') },
+    })
+    // Interleave origins so the clear cannot be one contiguous splice.
+    agent.inbox.append('next-step', steer)
+    agent.inbox.append('next-step', relay)
+    agent.inbox.append('next-step', steerAgain)
+    agent.inbox.append('next-step', queued)
+    agent.inbox.append('next-step', settled)
+    agent.inbox.append('next-turn', turnSteer)
+    agent.inbox.append('next-turn', turnSettled)
+    const beforeClear = session.snapshotEvents().length
+
+    agent.inbox.clear()
+
+    expect(agent.inbox.nextStep).toEqual([relay, settled])
+    expect(agent.inbox.nextTurn).toEqual([turnSettled])
+    expect(discarded).toEqual([steerAgain, queued, steer, turnSteer])
+    expect(session.snapshotEvents().slice(beforeClear).map(event => event.type === 'agent/inbox/spliced'
+      ? event.data
+      : event.type)).toEqual([
+      { target: 'next-step', start: 2, removedCount: 2, inserted: [], outcome: 'canceled' },
+      { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' },
+      { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' },
+    ])
+    expect(agent.inbox.claim('next-step', 1)).toEqual([relay, settled])
   })
 })

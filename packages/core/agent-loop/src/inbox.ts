@@ -65,6 +65,16 @@ export const inboxProjectionDefinition = {
 } satisfies ProjectionDefinition<'inbox', InboxState>
 
 /**
+ * Whether one pending message is a subagent-origin delivery. The subagent
+ * package declares those source kinds; this package reads the kind as a plain
+ * string because it must not depend on that package.
+ */
+function isSubagentDelivery(message: UserMessage): boolean {
+  const kind: string = message.source.kind
+  return kind === 'agent-message' || kind === 'subagent-settled'
+}
+
+/**
  * Driver-owned durable Inbox implementation used by ReactLoopAgent and focused
  * provider tests.
  * @param projections - registry with the standard Inbox projection registered by AgentLoop.
@@ -94,10 +104,23 @@ export class ReactLoopInbox implements InboxContract {
     return state['next-turn'].length > 0 || state['next-step'].length > 0
   }
 
-  /** Durably cancel all pending input, clearing next-step before next-turn. */
+  /**
+   * Durably cancel pending input, clearing next-step before next-turn.
+   * Subagent-origin deliveries survive so a cancelled turn cannot lose a
+   * child's result; user-origin and other input is discarded.
+   */
   clear(): void {
-    this.splice('next-step', 0, this.nextStep.length, [])
-    this.splice('next-turn', 0, this.nextTurn.length, [])
+    for (const target of ['next-step', 'next-turn'] as const) {
+      for (;;) {
+        const inbox = this.current()[target]
+        let end = inbox.length
+        while (end > 0 && isSubagentDelivery(inbox[end - 1])) end--
+        if (end === 0) break
+        let start = end - 1
+        while (start > 0 && !isSubagentDelivery(inbox[start - 1])) start--
+        this.splice(target, start, end - start, [])
+      }
+    }
   }
 
   /**

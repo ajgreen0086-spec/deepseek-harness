@@ -1,10 +1,10 @@
 import { ToolCallId, createUserMessage, expandAssistantStream } from '@deepseek-ai/dsh-llm'
 /**
  * Tests for the queue-aware `Agent.cancel()` primitive. The default clears
- * queued and steering work, while `keepInbox` preserves pending input for a
- * later wake after the active turn reaches quiescence. The suite
- * covers every landing window plus signal reset, `whenIdle()` quiescence, and
- * the cause each cancelled turn records.
+ * queued and steering work except subagent-origin deliveries, while
+ * `keepInbox` preserves pending input for a later wake after the active turn
+ * reaches quiescence. The suite covers every landing window plus signal reset,
+ * `whenIdle()` quiescence, and the cause each cancelled turn records.
  * @module dsh-agent-loop/tests/cancel
  */
 
@@ -18,6 +18,24 @@ import AgentRegistry, { type Agent, type AgentCancelCause } from '@deepseek-ai/d
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
+
+// Mirror of the source kinds the subagent package declares on MessageSourceMap;
+// this package must not depend on it, so the shapes are copied verbatim.
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'agent-message': {
+      readonly kind: 'agent-message'
+      readonly form: 'relay'
+      readonly senderSessionId: SessionId
+    }
+    'subagent-settled': {
+      readonly kind: 'subagent-settled'
+      readonly form: 'notice'
+      readonly summary: string
+      readonly senderSessionId: SessionId
+    }
+  }
+}
 
 function driverDone(agent: Agent): Promise<void> {
   return (agent as Agent & { done: Promise<void> }).done
@@ -988,6 +1006,38 @@ describe('Agent.cancel()', () => {
       .flatMap(e => e.data.content)
       .flatMap(b => b.type === 'text' ? [b.text] : [])
     expect(flat).not.toContain('steer text')
+  })
+
+  it('cancel preserves a subagent-origin delivery and drops user-origin steering', async () => {
+    const adapter = new MockAdapter(['hang', textResponse('wake reply')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('cancel-keeps-subagent-delivery'), { provider: 'mock', model: 'mock' })
+    const settlement = createUserMessage({
+      content: [{ type: 'text', text: 'child settlement' }],
+      source: { kind: 'subagent-settled', form: 'notice', summary: 'child settlement', senderSessionId: SessionId('cancel-child') },
+    })
+
+    send(agent, 'go')
+    await new Promise(r => setTimeout(r, 30))
+    expect(agent.status).toBe('running')
+    agent.steer(createUserMessage({ content: [{ type: 'text', text: 'user steer' }], source: { kind: 'user' } }))
+    agent.steer(settlement)
+    agent.cancel({ kind: 'user' })
+    await waitForIdle(ctx, agent)
+
+    // The subagent-origin delivery survives the cancel; the user-origin steer
+    // is dropped, and the survivor wakes nothing on its own.
+    expect(agent.inbox.nextStep).toEqual([settlement])
+    expect(agent.inbox.nextTurn).toEqual([])
+    await new Promise(r => setTimeout(r, 30))
+    expect(agent.status).toBe('idle')
+    expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/start')).toHaveLength(1)
+
+    // A later wake claims the survivor at the next step boundary.
+    send(agent, 'wake')
+    await waitForIdle(ctx, agent)
+    expect(userTexts(agent)).toEqual(['go', 'child settlement', 'wake'])
+    expect(adapter.requests).toHaveLength(2)
   })
 
   it('replays replacement work queued synchronously by an abort observer', async () => {

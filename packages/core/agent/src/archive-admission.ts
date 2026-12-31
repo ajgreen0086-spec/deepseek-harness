@@ -17,9 +17,10 @@ import type { Agent } from './types.ts'
  * Session's Agent is running (a turn waiting for an approval or an answer
  * included), and `workspace/session-stop` by cancelling that turn the way
  * the user's own stop does — `agent.cancel({ kind: 'user' })`, but without
- * the stop button's `keepInbox`, so queued input is discarded with a logged
- * inbox splice instead of waking the archived Session later. Nothing is
- * awaited to settlement. Both listeners live as long as `ctx`'s fiber.
+ * the stop button's `keepInbox`, so queued user input is discarded with a
+ * logged inbox splice instead of waking the archived Session later;
+ * subagent-origin deliveries survive but wake nothing on their own. Nothing
+ * is awaited to settlement. Both listeners live as long as `ctx`'s fiber.
  * @param ctx - the registry's registration context.
  * @param lookup - the registry's live-Agent lookup by Session id.
  */

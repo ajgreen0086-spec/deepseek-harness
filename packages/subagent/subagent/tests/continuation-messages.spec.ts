@@ -67,3 +67,34 @@ it('includes closing text alongside structured results and diagnostics', () => {
     { type: 'text', text: 'safe diagnostic' },
   ])
 })
+
+describe('settlement closing text for a child that already reported', () => {
+  const closing: ContentBlock = { type: 'text', text: 'final answer' }
+
+  it('omits the closing text when a continuable child reported via send_message', () => {
+    const message = createSettlementMessage(childId, { stopReason: 'completed', output: [closing] }, true, true)
+
+    expect(message.content).toEqual([summary])
+  })
+
+  it('keeps the closing text for a continuable child that never reported', () => {
+    const message = createSettlementMessage(childId, { stopReason: 'completed', output: [closing] }, true)
+
+    expect(message.content).toEqual([
+      summary,
+      { type: 'text', text: 'Its closing message:' },
+      closing,
+    ])
+  })
+
+  it('keeps the closing text for a one-shot child even when it reported', () => {
+    const oneShotSummary = { type: 'text', text: `Background subagent ${childId} finished. It cannot receive follow-up messages.` }
+    const message = createSettlementMessage(childId, { stopReason: 'completed', output: [closing] }, false, true)
+
+    expect(message.content).toEqual([
+      oneShotSummary,
+      { type: 'text', text: 'Its closing message:' },
+      closing,
+    ])
+  })
+})

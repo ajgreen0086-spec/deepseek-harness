@@ -274,6 +274,7 @@ function settledNode(
   node: ConversationNode,
   turns: ReadonlyMap<number, TurnLocation>,
   inferredTurn?: number,
+  anchorSeqOverride?: number,
 ): ChatConversationViewNode {
   const ownTurn = 'turn' in node && typeof node.turn === 'number' ? node.turn : inferredTurn
   const turn = ownTurn === undefined ? undefined : turns.get(ownTurn)
@@ -281,7 +282,7 @@ function settledNode(
     key: `fixture:${node.kind}:${node.seq}`,
     id: String(node.seq),
     target: 'chat' as const,
-    anchorSeq: node.seq,
+    anchorSeq: anchorSeqOverride ?? node.seq,
     location: turn === undefined
       ? { kind: 'session' as const }
       : { kind: 'turn' as const, turn },
@@ -312,6 +313,8 @@ export function chatSnapshotFixture(input: {
   readonly turnEndReasons?: ReadonlyMap<number, TurnEndReason>
   /** Per-turn usage buckets; production derives these from session events. */
   readonly turnUsages?: ReadonlyMap<number, TurnTokenUsage> | undefined
+  /** Display anchors keyed by legacy node seq, for modeling a live-chunk anchor that precedes the settled seq. */
+  readonly anchorSeqOverrides?: ReadonlyMap<number, number>
 } = {}, previous?: ChatSnapshot): ChatSnapshot {
   const legacy: LegacyConversationSlice = {
     nodes: input.nodes ?? EMPTY,
@@ -375,7 +378,7 @@ export function chatSnapshotFixture(input: {
         (candidate): candidate is AssistantMessageNode => candidate.kind === 'assistant',
       )?.turn
       : undefined
-    return [settledNode(node, turns, inferredTurn)]
+    return [settledNode(node, turns, inferredTurn, input.anchorSeqOverrides?.get(node.seq))]
   })
   if (legacy.partial !== null) {
     const turn = turns.get(legacy.partial.turn)

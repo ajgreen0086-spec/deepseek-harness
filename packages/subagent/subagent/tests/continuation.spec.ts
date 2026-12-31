@@ -2923,10 +2923,13 @@ describe('continuable settlement delivery', () => {
     })
     await waitNoActivation(ctx, started.childId)
 
-    // The contract is unconditional precisely so the parent-side tool
-    // description can promise it; bookkeeping "did it report?" would make the
-    // promise conditional on a channel this manager does not own.
+    // The notice itself is unconditional precisely so the parent-side tool
+    // description can promise it; a continuable child that already reported
+    // through send_message only omits the duplicated closing text.
     await vi.waitFor(() => { expect(settlementNotices(parent)).toHaveLength(1) })
+    expect(settlementNotices(parent)[0]!.text).toBe(
+      `Background subagent ${started.childId} finished and will do no further work unless you send it more.`,
+    )
   })
 
   it('delivers the terminal reason when the child never had a chance to report', async () => {

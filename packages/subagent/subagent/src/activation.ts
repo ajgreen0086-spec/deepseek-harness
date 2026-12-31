@@ -71,6 +71,12 @@ interface ActivationBase {
    * not exist, so its teardown owes the parent no settlement account.
    */
   announced: boolean
+  /**
+   * Whether a send_message relay already delivered this child's result to its
+   * parent. The settlement notice for such a child omits the closing text
+   * instead of repeating it.
+   */
+  reportedViaSendMessage: boolean
 }
 
 /** Resources retained only for the selected execution kind. */

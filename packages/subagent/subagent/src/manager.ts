@@ -938,6 +938,7 @@ export class SubagentManager {
       ownedChildren: new Set(),
       observer,
       announced: false,
+      reportedViaSendMessage: false,
     }
     void activation.result.promise.catch(() => undefined)
     this.resident.set(childId, activation)
@@ -1190,7 +1191,7 @@ export class SubagentManager {
       const parent = this.ctx.agents.get(activation.parent.id)
       if (parent !== activation.parent) return
       const message = createSettlementMessage(
-        activation.childId, terminal, activationAgent(activation) !== undefined,
+        activation.childId, terminal, activationAgent(activation) !== undefined, activation.reportedViaSendMessage,
       )
       if (this.closingTeardownFor(parent) !== undefined) {
         parent.inject(message)
@@ -1303,6 +1304,7 @@ export class SubagentManager {
     }
     const message = createAgentMessage(sender, content)
     this.sendAgentMessage(parent, message)
+    activation.reportedViaSendMessage = true
     return message.id
   }
 
