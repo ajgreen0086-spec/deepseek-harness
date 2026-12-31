@@ -67,9 +67,12 @@ export const inboxProjectionDefinition = {
 /**
  * Whether one pending message is a subagent-origin delivery. The subagent
  * package declares those source kinds; this package reads the kind as a plain
- * string because it must not depend on that package.
+ * string because it must not depend on that package. Accepts `undefined` so
+ * indexed-access callers under `noUncheckedIndexedAccess` need no non-null
+ * assertion; an out-of-range index reads as not-a-delivery.
  */
-function isSubagentDelivery(message: UserMessage): boolean {
+function isSubagentDelivery(message: UserMessage | undefined): boolean {
+  if (message === undefined) return false
   const kind: string = message.source.kind
   return kind === 'agent-message' || kind === 'subagent-settled'
 }

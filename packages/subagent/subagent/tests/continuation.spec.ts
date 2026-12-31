@@ -3301,7 +3301,7 @@ describe('continuable settlement delivery', () => {
     expect(parent.session.snapshotEvents().some(event => event.type === 'turn/start')).toBe(false)
   })
 
-  it('records but cannot deliver a teardown notice once the parent is disposed too', async () => {
+  it('preserves a teardown notice across disposal for the resumed parent', async () => {
     const hold = Promise.withResolvers<undefined>()
     const adapter = new GatedAdapter([{ chunks: textResponse('interrupted'), gate: hold.promise }])
     const { ctx } = await setupWith(adapter)
@@ -3318,22 +3318,29 @@ describe('continuable settlement delivery', () => {
     await drained
     expect(settlementNotices(host.agent)).toHaveLength(1)
 
-    // Disposal is a `keepInbox: false` cancel, so it durably cancels the notice
-    // it never claimed. Teardown delivery therefore reaches a parent that is
-    // still resident — a resumed one reads the log, not a pending message — and
-    // no wording anywhere may promise otherwise.
+    // Disposal is a `keepInbox: false` cancel, but subagent-origin deliveries
+    // survive every cancel: the unclaimed notice stays pending through disposal
+    // and the resume restores it. Resume neither claims nor wakes it — the
+    // loop starts idle — so the resumed parent claims the notice on its next
+    // explicit wake, exactly once. User-origin input is still discarded.
     await host.dispose()
     const resumed = await ctx.agents.resume({
       resumeSessionId: parentId,
       agentOptions: { provider: 'mock', model: 'mock' },
     })
-    expect(settlementNotices(resumed.agent)).toEqual([])
+    expect(resumed.agent.status).toBe('idle')
+    const notices = settlementNotices(resumed.agent)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.text).toBe(
+      `Background subagent ${started.childId} was stopped before it finished.\nIt left no closing message.`,
+    )
     await resumed.dispose()
-    // The account is still in the durable log: delivered, then cancelled unread.
+    // The account is durable and insert-only: the teardown insert survives
+    // every cancel, including the resumed parent's own disposal.
     const persisted = await loadStoredSession(ctx.sessionPersistence, parentId)
     expect(persisted.events.flatMap(event => event.type === 'agent/inbox/spliced'
       ? [{ inserted: event.data.inserted.length, removed: event.data.removedCount ?? 0 }]
-      : [])).toEqual([{ inserted: 1, removed: 0 }, { inserted: 0, removed: 1 }])
+      : [])).toEqual([{ inserted: 1, removed: 0 }])
   })
 
   it('drops the notice without disturbing teardown when the parent is gone', async () => {
